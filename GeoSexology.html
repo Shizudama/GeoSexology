@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>地性学ゲーム</title>
+<meta name="claude:search" content="小説『地性学』の舞台シェアハウスを白黒のドット絵で見せるレトロRPG風の画面。白黒の人物スプライトをクリックやドラッグで部屋へ移すと、扉が開いて階段を歩いて移動する。部屋の条件で性自認と性的嗜好が変わり、相思や不倫の兆しがログと関係帳に残る。退去・再入居、話数ごとの目標、ホラー調の簡易BGM付き。16:9の画面に一枚で収まる構成。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 古い家庭用RPGの夜。静かで、ときどき心臓が跳ねる
+   IDEA: 白い線で描かれたドット絵の舞台装置と、白枠のメッセージウィンドウ
+   PICTURE: 黒地に白線の二階建て断面。白黒スプライトの住人が二コマ歩きで扉を抜ける
+   COLOUR/TYPE: 黒と白と灰だけ。赤は心臓（恋）だけ。全てドットフォント
+   LAYOUT: 16:9に一枚。左に建物（左端に路地）、右にウィンドウ群 */
+:root{color-scheme:dark;--ink:#fff;--mute:#8e8e8e;--dim:#4a4a4a;--red:#ff1a1a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#000;color:var(--ink)}
+body{font:16px/1.5 "DotGothic16",monospace;overflow-x:clip}
+button{font:inherit;font-size:15px;min-height:40px;padding:0 14px 0 26px;border:3px solid #fff;background:#000;color:#fff;cursor:pointer;position:relative;border-radius:0}
+button::before{content:"♥";position:absolute;left:7px;top:50%;transform:translateY(-52%);color:var(--red);font-size:13px;opacity:0}
+button:hover:not(:disabled)::before,button:focus-visible::before{opacity:1}
+button:hover:not(:disabled){color:#ffe14d;border-color:#ffe14d}
+button:disabled{opacity:.3;cursor:not-allowed}
+button:focus-visible,.pc:focus-visible,.rm:focus-visible{outline:3px solid #ffe14d;outline-offset:2px}
+.note{font-size:13px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.app{display:flex;flex-direction:column;max-width:1600px;margin:0 auto;padding:12px max(2vw,12px)}
+.hud{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;justify-content:space-between;padding-bottom:10px}
+.hud h1{font-size:clamp(24px,3vw,34px);line-height:1;margin:0;font-weight:400;letter-spacing:.08em}
+.hud h1 small{font-size:13px;color:var(--mute);margin-left:12px;letter-spacing:0}
+.stats{display:flex;gap:20px;align-items:baseline;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.stats b{color:#fff;font-weight:400;font-size:22px;margin-left:4px}
+.stats .hot b{color:var(--red)}
+.ctr{display:flex;gap:8px;flex-wrap:wrap}
+.main{display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,24vw,340px);gap:14px}
+@media(min-width:900px) and (min-height:560px){
+  html,body{height:100%}body{overflow:hidden}
+  .app{height:100%}.main{flex:1;min-height:0}
+  .scene{height:100%}.side{min-height:0}
+}
+@media(max-width:899px){.main{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="app">
+<header class="hud">
+  <h1>地性学ゲーム<small>八王子トランスルーム</small></h1>
+  <div class="stats"><span>ターン<b id="sTurn">0</b></span><span>入居者<b id="sRes">4</b></span><span class="hot">相思<b id="sMut">0</b></span><span class="hot">不倫の兆し<b id="sAff">0</b></span></div>
+  <div class="ctr"><button id="snd" aria-pressed="false">音：オフ</button><button id="undo">一手戻す</button><button id="reset">最初から</button></div>
+</header>
+
+<style>
+.scene{position:relative;display:grid;grid-template-columns:clamp(84px,9vw,128px) minmax(0,1fr) 44px minmax(0,1fr);grid-template-rows:26px repeat(3,minmax(186px,1fr));user-select:none;-webkit-user-select:none}
+.roof{grid-column:2/5;grid-row:1;position:relative}.roof svg{position:absolute;inset:0;width:100%;height:100%}
+.rm,.street{position:relative;border:3px solid #fff;margin:0 -3px -3px 0;padding:6px 10px 0;display:flex;flex-direction:column;cursor:pointer;background:#000}
+.rm::after,.street::after{content:"";position:absolute;left:0;right:0;bottom:0;height:57px;background:repeating-linear-gradient(90deg,#000 0 22px,#222 22px 24px);border-top:3px solid #fff;pointer-events:none}
+.rm.dark .rh,.rm.dark .sub{opacity:.45}
+.rm.lit{background:radial-gradient(ellipse 60% 70% at 38% 0,#262626 0%,#0b0b0b 60%,#000 100%)}
+.rm.left{padding-right:34px}.rm.right{padding-left:34px}
+.rm.hall{grid-column:2/5;padding-left:32px}
+.street{grid-column:1;grid-row:2/5;padding:6px 6px 0;border-style:dashed;border-right:0}
+.street .rh b{font-size:15px}
+.rm.can,.street.can{background:repeating-linear-gradient(45deg,#000 0 8px,#111 8px 9px)}
+.rm.hover,.street.hover{outline:3px solid #ffe14d;outline-offset:-9px}
+.rh{display:flex;justify-content:space-between;align-items:baseline;gap:6px;position:relative;z-index:1;flex-wrap:wrap}
+.rh b{font-weight:400;font-size:18px;line-height:1}
+.tags{display:flex;gap:4px;flex-wrap:wrap}
+.tag{font-size:11px;padding:0 4px;border:1px solid #777;color:#bbb;white-space:nowrap;line-height:1.5}
+.tag.g{background:#fff;color:#000;border-color:#fff}
+.sub{font-size:11px;color:var(--mute);position:relative;z-index:1}
+.lamp{position:absolute;top:0;left:38%;width:3px;height:14px;background:#555}
+.lamp::after{content:"";position:absolute;left:-6px;top:14px;width:15px;height:6px;background:#555}
+.rm.lit .lamp::after{background:#fff;box-shadow:0 0 18px 4px #ffffff40}
+.stair{grid-column:3;grid-row:2/4;border:3px solid #fff;margin:0 -3px -3px 0;background:repeating-linear-gradient(-58deg,#000 0 11px,#fff 11px 13px)}
+.stair span{display:block;margin:40% auto 0;width:fit-content;writing-mode:vertical-rl;font-size:12px;background:#000;padding:6px 3px}
+.floor{display:flex;flex-wrap:wrap;gap:0 6px;align-items:flex-end;margin-top:auto;position:relative;z-index:2;padding-bottom:6px}
+.street .floor{flex-wrap:wrap-reverse;justify-content:center}
+.base{position:absolute;left:0;right:0;bottom:60px;height:0}
+.door{position:absolute;bottom:60px;width:22px;height:44px;border:3px solid #fff;border-bottom:0;background:#000;perspective:160px;z-index:1}
+.rm.left .door{right:5px}.rm.right .door{left:5px}.rm.hall .door{left:4px}
+.leaf{position:absolute;inset:0;background:#000;border:2px solid #777;transform-origin:left center;transition:transform .16s steps(3)}
+.leaf::after{content:"";position:absolute;right:2px;top:50%;width:3px;height:3px;background:#fff}
+.rm.left .leaf{transform-origin:right center}.rm.left .leaf::after{right:auto;left:2px}
+.door.open{background:#fff}
+.door.open .leaf{transform:rotateY(-78deg)}.rm.left .door.open .leaf{transform:rotateY(78deg)}
+</style>
+<style>
+.pc{position:relative;width:64px;display:flex;flex-direction:column;align-items:center;cursor:grab;background:none;border:0;padding:16px 0 0;color:inherit;font:inherit;min-height:0;touch-action:none}
+.pc::before{display:none}
+.pc.ghosted{opacity:.2}.pc.hidden{visibility:hidden}
+.fig{width:36px;height:72px;display:block;shape-rendering:crispEdges;overflow:visible}
+.fig .wa,.fig .wl,.fig .ua{display:none}
+.walking .sa,.walking .sl{animation:fA .2s steps(1) infinite}
+.walking .wa,.walking .wl{display:inline;animation:fB .2s steps(1) infinite}
+.walking .ub{animation:ubob .2s steps(1) infinite}
+@keyframes fA{0%{opacity:1}50%{opacity:0}}
+@keyframes fB{0%{opacity:0}50%{opacity:1}}
+@keyframes ubob{0%{transform:none}50%{transform:translateY(1px)}}
+.dang .sa{display:none}.dang .ua{display:inline}
+.heart{position:absolute;top:-2px;left:50%;transform:translateX(-50%);color:var(--red);font-size:14px;line-height:1;animation:beat .6s steps(2) infinite}
+@keyframes beat{50%{transform:translateX(-50%) scale(1.3)}}
+.cap{height:54px;display:flex;flex-direction:column;align-items:center;padding-top:6px;line-height:1.15}
+.cap .nm{font-size:12px;white-space:nowrap}
+.cap .lb{font-size:10px;color:#aaa;white-space:nowrap}
+.bub{position:absolute;top:0;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;padding:0 4px;background:#000;border:1px solid #fff;line-height:1.4}
+.bub.m{color:var(--red);border-color:var(--red)}
+.pc.sel .bub{display:none}
+.walker,.ghost{position:absolute;left:0;top:0;pointer-events:none;z-index:20}
+.ghost{position:fixed;z-index:50}
+.walker .flip{transform:scaleX(-1)}
+</style>
+<main class="main">
+  <section class="scene" id="scene" aria-label="建物の断面"></section>
+
+<style>
+.side{display:flex;flex-direction:column;gap:10px}
+.win{border:3px solid #fff;padding:7px 10px;background:#000}
+.win h2{font-size:14px;font-weight:400;margin:0 0 4px;color:var(--mute)}
+#bar{display:flex;flex-direction:column;gap:6px;min-height:84px;font-size:14px}
+#bar p{margin:0}
+#bar .acts{display:flex;gap:8px;flex-wrap:wrap}
+.goal{font-size:13px;padding:1px 0;display:flex;gap:6px;color:var(--mute);line-height:1.35}
+.goal b{font-weight:400}.goal .gm{width:12px;flex:none}
+.goal.past{color:#777}.goal.past .gm{color:#fff}
+.goal.cur{color:#ffe14d}.goal.cur .gm{color:var(--red)}
+.steps{font-size:11px;color:inherit;opacity:.85}.steps i{font-style:normal}
+.bond{font-size:12px;padding:0;display:inline-block;margin-right:10px}.bond b{color:var(--red);font-weight:400}
+.logw{flex:0 0 112px;min-height:90px;display:flex;flex-direction:column}
+.gw{flex:1;min-height:190px;display:flex;flex-direction:column;overflow:hidden}
+.bonds{border-top:1px solid #333;margin-top:4px;padding-top:3px;max-height:44px;overflow:auto}
+.gfig{flex:1;position:relative;min-height:110px}.gfig svg{position:absolute;inset:0;width:100%;height:100%}
+.glg{display:flex;gap:10px;font-size:11px;color:var(--mute);flex-wrap:wrap}.glg b{color:var(--red);font-weight:400}
+.log{flex:1;min-height:0;overflow:auto;font-size:13px;display:flex;flex-direction:column-reverse;max-height:340px}
+@media(min-width:900px) and (min-height:560px){.log{max-height:none}}
+.log p{margin:0;padding:2px 0}
+.log p.h{color:var(--red)}.log p span{color:var(--dim);margin-right:4px}
+</style>
+  <aside class="side">
+    <div class="win" id="bar" aria-live="polite"></div>
+    <div class="win"><h2>話数の目標</h2><div id="goals"></div></div>
+    <div class="win gw"><h2>相関図</h2><div class="gfig"><svg id="graph" role="img" aria-label="住人どうしの好意の矢印"></svg></div><div class="glg"><span><b>⇄</b> 相思</span><span>⇢ 片想い</span><span>部屋をまたいでも判定</span></div><div id="bonds" class="bonds"></div></div>
+    <div class="win logw"><h2>記録</h2><div class="log" id="log"></div></div>
+  </aside>
+</main>
+</div>
+
+<script>
+{
+const CH=[
+ {k:'yu',name:'侑香里',bio:'F',gid:'F',ori:'homo',pref:'both',home:'101',hair:'long'},
+ {k:'ts',name:'剛',bio:'M',gid:'M',ori:'hetero',pref:'cis',home:'102',hair:'short'},
+ {k:'ma',name:'松代',bio:'M',gid:'F',ori:'hetero',pref:'both',home:'201',hair:'bob'},
+ {k:'an',name:'杏',bio:'F',gid:'M',ori:'homo',pref:'cis',home:'202',hair:'crop'}];
+const RM={hall:{n:'共用部',gi:'jun',so:'jun'},'101':{n:'一〇一',gi:'jun',so:'jun'},'102':{n:'一〇二',gi:'gyaku',so:'jun'},'201':{n:'二〇一',gi:'jun',so:'gyaku'},'202':{n:'二〇二',gi:'gyaku',so:'gyaku'}};
+const NAME=k=>k==='out'?'路地':RM[k].n;
+const EPS=[
+ {n:'第1話',t:'地性学入門①',set:['yu','ts','ma','an'],leave:'ma'},
+ {n:'第2話',t:'地性学入門②',set:['yu','ts','an'],leave:'ts'},
+ {n:'第3話',t:'地性学入門③',set:['yu','an'],leave:'an'},
+ {n:'第4話',t:'地性学入門④',set:['yu'],leave:null}];
+const KEY='chiseigaku-game-v3';
+const resKey=pl=>CH.filter(x=>pl[x.k]!=='out').map(x=>x.k).sort().join();
+const stepKey=s=>[...s].sort().join();
+function fresh(){const s={turn:0,pres:'rel',place:{yu:'hall',ts:'hall',ma:'hall',an:'hall'},bonds:[],log:[{t:0,s:'入居日。四人が共用部に集まった。'}],hist:[],ep:0};return s}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.place||typeof S.ep!=='number')S=fresh();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const $=id=>document.getElementById(id);
+const opp=s=>s==='F'?'M':'F',G=s=>s==='F'?'女性':'男性';
+const by=k=>CH.find(c=>c.k===k);
+const RED=matchMedia('(prefers-reduced-motion: reduce)');
+let sel=null,busy=false,hideK=null;
+
+function st(c,loc){
+  const r=RM[loc]||RM.hall,gid=r.gi==='gyaku'?opp(c.gid):c.gid;
+  const ori=r.so==='gyaku'?(c.ori==='hetero'?'homo':'hetero'):c.ori;
+  const tgt=ori==='hetero'?opp(gid):gid;
+  return {gid,ori,tgt,cis:gid===c.bio};
+}
+const likes=(a,b,pl=S.place)=>{if(pl[a.k]==='out'||pl[b.k]==='out')return false;const sa=st(a,pl[a.k]),sb=st(b,pl[b.k]);return a!==b&&sb.gid===sa.tgt&&(a.pref==='both'||(a.pref==='cis')===sb.cis)};
+function mutuals(place){const o=[];for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){const a=CH[i],b=CH[j];if(likes(a,b,place)&&likes(b,a,place))o.push([a.k,b.k,place[a.k],place[b.k]])}return o}
+const pk=(a,b)=>[a,b].sort().join('-');
+function partners(k){return new Set(S.bonds.filter(b=>b.a===k||b.b===k).map(b=>b.a===k?b.b:b.a))}
+const affairs=()=>CH.filter(c=>partners(c.k).size>=2);
+const addLog=(s,h)=>S.log.push({t:S.turn,s,h:!!h});
+
+/* ドット絵スプライト（12×24マス） */
+const R_=(a,f)=>a.map(([x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"/>`).join('');
+const HAIR={short:[[3,0,6,1],[2,1,2,2],[8,1,2,2],[4,1,4,1]],
+ long:[[3,0,6,1],[2,1,8,1],[2,2,1,10],[9,2,1,10],[3,2,2,1]],
+ bob:[[3,0,6,1],[2,1,8,2],[2,3,1,5],[9,3,1,5],[3,3,2,1]],
+ crop:[[4,0,5,1],[3,1,2,1],[6,1,1,1],[8,1,1,2]]};
+function fig(c,cls=''){
+  return `<svg class="fig ${cls}" viewBox="0 0 12 24" aria-hidden="true">
+   <g class="sl">${R_([[3,15,2,7],[7,15,2,7]],'#fff')}${R_([[3,22,3,2],[7,22,3,2]],'#9a9a9a')}</g>
+   <g class="wl">${R_([[3,15,2,3],[2,18,2,4],[7,15,2,3],[8,18,2,4]],'#fff')}${R_([[1,22,3,2],[8,22,3,2]],'#9a9a9a')}</g>
+   <g class="ub">
+    ${R_([[3,8,6,6]],'#fff')}${R_([[3,14,6,1]],'#000')}${R_([[5,10,2,1]],'#000')}
+    ${R_([[5,7,2,1]],'#fff')}${R_([[3,1,6,6]],'#fff')}${R_([[4,4,1,1],[7,4,1,1]],'#000')}
+    ${R_(HAIR[c.hair],'#8a8a8a')}
+    <g class="sa">${R_([[2,8,1,6],[9,8,1,6]],'#c8c8c8')}</g>
+    <g class="wa">${R_([[2,9,1,6],[9,7,1,5]],'#c8c8c8')}</g>
+    <g class="ua">${R_([[2,2,1,7],[9,2,1,7]],'#c8c8c8')}</g>
+   </g></svg>`;
+}
+
+function sprite(c){
+  const l=S.place[c.k];let lb='',bub='';
+  if(l!=='out'){const s=st(c,l);lb=`${s.cis?'シス':'トランス'}<br>${s.ori==='hetero'?'ヘテロ':'ホモ'}${G(s.gid)}<br>→${G(s.tgt)}好き`;
+    const here=CH.filter(o=>o!==c&&likes(c,o));
+    if(here.length){const m=here.some(o=>likes(o,c));bub=`<span class="bub${m?' m':''}">${m?'♥':'♡'}${here.map(o=>o.name).join('・')}</span>`}}
+  else lb='退去中';
+  return `<button class="pc${sel===c.k?' sel':''}${hideK===c.k?' hidden':''}" data-k="${c.k}" aria-pressed="${sel===c.k}" aria-label="${c.name}（${NAME(l)}）">${sel===c.k?'<span class="heart">♥</span>':bub}${fig(c)}<span class="cap"><span class="nm">${c.name}</span><span class="lb">${lb}</span></span></button>`;
+}
+function room(k,side){
+  const r=RM[k],here=CH.filter(c=>S.place[c.k]===k);
+  const home=CH.filter(c=>c.home===k).map(c=>c.name).join('・');
+  const lit=here.some(c=>c.k!==hideK);
+  return `<div class="rm ${side}${k==='hall'?' hall':''}${lit?' lit':' dark'}${sel&&S.place[sel]!==k?' can':''}" data-loc="${k}" tabindex="0" role="button" aria-label="${r.n}へ移す" style="${k==='hall'?'grid-row:4':''}">
+   ${k==='hall'?'':'<span class="lamp"></span>'}
+   <div class="rh"><b>${k==='hall'?'共用部':r.n}</b><span class="tags"><span class="tag${r.gi==='gyaku'?' g':''}">自認${r.gi==='gyaku'?'逆化':'順化'}</span><span class="tag${r.so==='gyaku'?' g':''}">嗜好${r.so==='gyaku'?'逆化':'順化'}</span></span></div>
+   <span class="sub">${k==='hall'?'玄関・廊下・裏口':home?home+'の部屋':''}</span>
+   <span class="door" data-d="${k==='hall'?'genkan':k}"><span class="leaf"></span></span>
+   <div class="base"></div>
+   <div class="floor">${here.map(sprite).join('')}</div></div>`;
+}
+function goalHTML(g,i){
+  const cls=i<S.ep?'past':i===S.ep?'cur':'';
+  return `<div class="goal ${cls}"><span class="gm">${i<S.ep?'✓':i===S.ep?'♥':'・'}</span><div><b>${g.n}</b> ${g.t}<div class="steps">${g.set.map(k=>by(k).name).join('・')}${g.leave?`<i>（→${by(g.leave).name}退居）</i>`:''}</div></div></div>`;
+}
+function render(){
+  $('scene').innerHTML=`<div class="roof"><svg viewBox="0 0 100 26" preserveAspectRatio="none"><polygon points="1,26 50,2 99,26" fill="#000" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/></svg></div>
+   <div class="street${sel&&S.place[sel]!=='out'?' can':''}" id="street" data-loc="out"><div class="rh"><b>路地</b></div><span class="sub">退去者</span><div class="base"></div><div class="floor">${CH.filter(c=>S.place[c.k]==='out').map(sprite).join('')}</div></div>
+   ${room('201','left').replace('class="rm','style="grid-column:2;grid-row:2" class="rm')}<div class="stair"><span>階段</span></div>${room('202','right').replace('class="rm','style="grid-column:4;grid-row:2" class="rm')}
+   ${room('101','left').replace('class="rm','style="grid-column:2;grid-row:3" class="rm')}${room('102','right').replace('class="rm','style="grid-column:4;grid-row:3" class="rm')}${room('hall','')}`;
+  const c=sel&&by(sel);
+  $('bar').innerHTML=c?`<p>＊ ${c.name}を選んだ。${S.place[c.k]!=='out'?(()=>{const s=st(c,S.place[c.k]);return `<br>＊ いまは${s.cis?'シス':'トランス'}＆${s.ori==='hetero'?'ヘテロ':'ホモ'}${G(s.gid)}。${G(s.tgt)}（${{cis:'シス',trans:'トランス',both:'シス・トランス'}[c.pref]}）が好き。`})():''}<br>＊ どこへ行かせる？</p><div class="acts">${S.place[c.k]==='out'?`<button data-go="${c.home}">自室へ再入居</button>`:`<button data-go="out">退去させる</button>`}<button data-go="cancel">やめる</button></div>`:`<p>＊ 住人を選ぶか、つかんで部屋へ運ぼう。</p><p class="note">路地へ運ぶと退去。路地から部屋へ運ぶと再入居。</p>`;
+  $('sTurn').textContent=S.turn;$('sRes').textContent=CH.filter(x=>S.place[x.k]!=='out').length;$('sMut').textContent=mutuals(S.place).length;$('sAff').textContent=affairs().length;
+  $('goals').innerHTML=EPS.map(goalHTML).join('');
+  $('bonds').innerHTML=S.bonds.length?'<span class="note" style="font-size:12px">関係帳：</span>'+S.bonds.map(b=>`<div class="bond">${by(b.a).name} <b>♥</b> ${by(b.b).name}　<span class="note">${RM[b.l]?NAME(b.l):b.l}・${b.t}T</span></div>`).join(''):'<span class="note" style="font-size:12px">関係帳：まだ誰も結ばれていない。</span>';
+  $('log').innerHTML=S.log.map(e=>`<p class="${e.h?'h':''}"><span>${String(e.t).padStart(2,'0')}</span>＊ ${e.s}</p>`).join('');
+  $('undo').disabled=!S.hist.length||busy;$('reset').disabled=busy;
+  if(typeof drawGraph==='function')drawGraph();
+}
+function all(){render();save()}
+const svg=$('graph');
+function drawGraph(){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  const hw=28,hh=13,mx=Math.max(hw+6,W*.17),ty=hh+16,by_=H-hh-16;
+  const P={yu:[mx,ty],ts:[W-mx,ty],ma:[W-mx,by_],an:[mx,by_]};
+  let e='';
+  for(let i=0;i<4;i++)for(let j=i+1;j<4;j++){const a=CH[i],b=CH[j],l=S.place[a.k];
+    const x=likes(a,b),y=likes(b,a);if(!x&&!y)continue;
+    let [x1,y1]=P[a.k],[x2,y2]=P[b.k];const dx=x2-x1,dy=y2-y1,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d,g=Math.min(hw/Math.max(Math.abs(ux),1e-6),hh/Math.max(Math.abs(uy),1e-6))+5;
+    let s1=x1+ux*g,t1=y1+uy*g,s2=x2-ux*g,t2=y2-uy*g;if(!x)[s1,t1,s2,t2]=[s2,t2,s1,t1];
+    const m=x&&y;
+    e+=`<line x1="${s1}" y1="${t1}" x2="${s2}" y2="${t2}" stroke="${m?'#ff1a1a':'#fff'}" stroke-width="${m?3:2}" ${m?'':'stroke-dasharray="5 4"'} marker-end="url(#${m?'gm':'gw'})" ${m?'marker-start="url(#gms)"':''}/>`}
+  const n=CH.map(c=>{const [x,y]=P[c.k],out=S.place[c.k]==='out',top=y<H/2;
+    return `<g opacity="${out?.35:1}"><rect x="${x-hw}" y="${y-hh}" width="${hw*2}" height="${hh*2}" fill="#000" stroke="#fff" stroke-width="3" ${out?'stroke-dasharray="4 3"':''}/>
+     <text x="${x}" y="${y+5}" text-anchor="middle" font-size="13" fill="#fff">${c.name}</text>
+     <text x="${x}" y="${top?y-hh-5:y+hh+13}" text-anchor="middle" font-size="10" fill="#8e8e8e">${NAME(S.place[c.k])}</text></g>`}).join('');
+  const mk=(id,col,rev)=>`<marker id="${id}" viewBox="0 0 10 10" refX="${rev?2:8}" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${col}"/></marker>`;
+  svg.innerHTML=`<defs>${mk('gw','#fff')}${mk('gm','#ff1a1a')}${mk('gms','#ff1a1a',1)}</defs>${e}${n}`;
+}
+const gro=new ResizeObserver(drawGraph);gro.observe(svg);
+
+/* 音：ホラー調の簡易BGMと効果音（Web Audio） */
+let ac=null,master=null,bus=null,bgmT=null,sndOn=false;
+function audioInit(){
+  ac=new (window.AudioContext||window.webkitAudioContext)();
+  master=ac.createGain();master.gain.value=0;master.connect(ac.destination);
+  bus=ac.createGain();bus.connect(master);
+  const dl=ac.createDelay(2),fb=ac.createGain(),lp=ac.createBiquadFilter();
+  dl.delayTime.value=.46;fb.gain.value=.42;lp.type='lowpass';lp.frequency.value=1600;
+  bus.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);lp.connect(master);
+  const dg=ac.createGain();dg.gain.value=.09;const df=ac.createBiquadFilter();df.type='lowpass';df.frequency.value=240;df.connect(dg);dg.connect(master);
+  [[55,'sine'],[55.4,'sine'],[82.2,'triangle'],[77.8,'sine']].forEach(([f,t],i)=>{const o=ac.createOscillator();o.type=t;o.frequency.value=f;const g=ac.createGain();g.gain.value=i>1?.25:.5;o.connect(g);g.connect(df);o.start()});
+  const lfo=ac.createOscillator(),lg=ac.createGain();lfo.frequency.value=.07;lg.gain.value=.05;lfo.connect(lg);lg.connect(dg.gain);lfo.start();
+}
+const NOTES=[69,72,76,75,71,68,64,63,81,70];
+function bell(m,t,v=.05){const f=440*2**((m-69)/12);[[1,'triangle',v],[2.01,'sine',v*.35]].forEach(([k,ty,vv])=>{const o=ac.createOscillator(),g=ac.createGain();o.type=ty;o.frequency.value=f*k;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vv,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+2.2);o.connect(g);g.connect(bus);o.start(t);o.stop(t+2.3)})}
+function thud(t){const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(90,t);o.frequency.exponentialRampToValueAtTime(38,t+.25);g.gain.setValueAtTime(.35,t);g.gain.exponentialRampToValueAtTime(.001,t+.35);o.connect(g);g.connect(master);o.start(t);o.stop(t+.4)}
+function tick(){
+  if(!sndOn)return;const t=ac.currentTime+.02,r=Math.random();
+  if(r<.12){thud(t);thud(t+.28)}
+  else if(r<.85){const n=NOTES[Math.floor(Math.random()*NOTES.length)];bell(n,t);if(Math.random()<.18)bell(n+6,t+.01,.03)}
+  bgmT=setTimeout(tick,700+Math.random()*1300);
+}
+function noise(dur,freq,q,v){if(!sndOn)return;const t=ac.currentTime,b=ac.createBuffer(1,Math.floor(ac.sampleRate*dur),ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;f.type='bandpass';f.frequency.value=freq;f.Q.value=q;g.gain.value=v;s.connect(f);f.connect(g);g.connect(master);s.start(t)}
+const step=()=>noise(.04,1400,2,.5);
+function creak(){if(!sndOn)return;const t=ac.currentTime,o=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain();o.type='sawtooth';o.frequency.setValueAtTime(110,t);o.frequency.linearRampToValueAtTime(170,t+.25);f.type='bandpass';f.frequency.value=900;f.Q.value=8;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.06,t+.05);g.gain.exponentialRampToValueAtTime(.0001,t+.3);o.connect(f);f.connect(g);g.connect(master);o.start(t);o.stop(t+.32)}
+$('snd').onclick=async()=>{
+  try{if(!ac)audioInit();sndOn=!sndOn;
+    if(sndOn){await ac.resume();master.gain.setTargetAtTime(.55,ac.currentTime,.4);clearTimeout(bgmT);tick()}
+    else{master.gain.setTargetAtTime(0,ac.currentTime,.2);clearTimeout(bgmT)}
+  }catch(e){sndOn=false}
+  $('snd').textContent=sndOn?'音：オン':'音：オフ';$('snd').setAttribute('aria-pressed',sndOn);
+};
+
+/* 歩行の経路 */
+const scene=$('scene');
+const R=el=>{const s=scene.getBoundingClientRect(),r=el.getBoundingClientRect();return{t:r.top-s.top,b:r.bottom-s.top,cx:(r.left+r.right)/2-s.left}};
+const feet=pc=>{const r=R(pc.querySelector('.fig'));return{x:r.cx,y:r.b}};
+const floorY=loc=>R((loc==='out'?$('street'):document.querySelector(`.rm[data-loc="${loc}"]`)).querySelector('.base')).t;
+const doorEl=d=>document.querySelector(`.door[data-d="${d}"]`);
+const level=loc=>loc==='201'||loc==='202'?'201':loc==='101'||loc==='102'?'101':'hall';
+function route(from,to,b){
+  const sx=R(document.querySelector('.stair')).cx,gx=R(doorEl('genkan')).cx,hy=floorY('hall');
+  const pts=[];
+  if(from==='out')pts.push({x:gx,y:floorY('out'),d:doorEl('genkan')},{x:gx,y:hy});
+  else if(from!=='hall'){const d=doorEl(from);pts.push({x:R(d).cx,y:floorY(from),d})}
+  const fy=floorY(level(from)),ty=floorY(level(to));
+  if(!((from==='out'||from==='hall')&&(to==='out'||to==='hall'))){pts.push({x:sx,y:fy});if(fy!==ty)pts.push({x:sx,y:ty})}
+  if(to==='out')pts.push({x:gx,y:hy,d:doorEl('genkan')},{x:gx,y:floorY('out')});
+  else if(to!=='hall'){const d=doorEl(to);pts.push({x:R(d).cx,y:floorY(to),d})}
+  pts.push(b);return pts;
+}
+async function walk(c,from,to,start){
+  const dest=document.querySelector(`.pc[data-k="${c.k}"]`),end=feet(dest);
+  const w=document.createElement('div');w.className='walker';w.innerHTML=`<div class="fw">${fig(c,'walking')}</div>`;scene.appendChild(w);
+  const fw=w.firstChild,pos=p=>`translate(${p.x-18}px,${p.y-72}px)`;
+  w.style.transform=pos(start);
+  const stepT=setInterval(step,200);
+  let cur=start,prev=null;
+  try{for(const p of route(from,to,end)){
+    if(p.d){p.d.classList.add('open');creak()}
+    if(Math.abs(p.x-cur.x)>2)fw.className='fw'+(p.x<cur.x?' flip':'');
+    const d=Math.hypot(p.x-cur.x,p.y-cur.y);
+    if(d>1)await w.animate([{transform:pos(cur)},{transform:pos(p)}],{duration:Math.max(60,d/0.6),easing:'linear',fill:'forwards'}).finished;
+    if(prev){const pd=prev;setTimeout(()=>pd.classList.remove('open'),90)}
+    prev=p.d||null;cur=p;
+  }}finally{clearInterval(stepT);if(prev)setTimeout(()=>prev.classList.remove('open'),90);w.remove()}
+}
+
+async function act(k,to,startOverride){
+  if(busy)return;
+  const from=S.place[k];if(from===to){sel=null;render();return}
+  const old=document.querySelector(`.pc[data-k="${k}"]`);
+  const start=startOverride||(old&&feet(old));
+  S.hist.push(JSON.stringify({...S,hist:[]}));if(S.hist.length>60)S.hist.shift();
+  const before=new Set(mutuals(S.place).map(m=>pk(m[0],m[1])));
+  const affBefore=new Set(affairs().map(c=>c.k));
+  S.turn++;S.place[k]=to;const c=by(k);
+  addLog(to==='out'?`${c.name}が退去した。`:from==='out'?`${c.name}が${NAME(to)}に戻ってきた。`:`${c.name}が${NAME(from)}から${NAME(to)}へ。`);
+  for(const [a,b,la,lb] of mutuals(S.place)){const key=pk(a,b);if(before.has(key))continue;
+    addLog(la===lb?`${NAME(la)}で${by(a).name}と${by(b).name}が惹かれ合った。`:`${by(a).name}（${NAME(la)}）と${by(b).name}（${NAME(lb)}）が、壁越しに惹かれ合った。`,1);
+    if(!S.bonds.some(x=>pk(x.a,x.b)===key))S.bonds.push({a,b,l:la===lb?la:`${NAME(la)}／${NAME(lb)}`,t:S.turn})}
+  for(const x of affairs())if(!affBefore.has(x.k))addLog(`${x.name}に不倫の兆し——${[...partners(x.k)].map(p=>by(p).name).join('と')}。`,1);
+  const rk=resKey(S.place);
+  const nx=EPS[S.ep+1];
+  if(nx&&rk===stepKey(nx.set)){addLog(`${EPS[S.ep].n}「${EPS[S.ep].t}」完。`,1);S.ep++;addLog(`${nx.n}「${nx.t}」が始まる。`,1)}
+  sel=null;save();
+  if(RED.matches||!start){render();return}
+  busy=true;hideK=k;render();
+  try{await walk(c,from,to,start)}catch(e){}
+  busy=false;hideK=null;render();
+}
+
+/* クリックとドラッグ */
+let drag=null,suppress=false;
+document.addEventListener('pointerdown',e=>{
+  const p=e.target.closest('.pc');if(!p||busy||e.button>0)return;
+  drag={k:p.dataset.k,x0:e.clientX,y0:e.clientY,on:false,id:e.pointerId,over:null};
+});
+document.addEventListener('pointermove',e=>{
+  if(!drag||e.pointerId!==drag.id)return;
+  if(!drag.on){if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<7)return;
+    drag.on=true;sel=null;render();
+    const el=document.querySelector(`.pc[data-k="${drag.k}"]`);el.classList.add('ghosted');drag.start=feet(el);
+    const g=document.createElement('div');g.className='ghost';g.innerHTML=fig(by(drag.k),'dang');document.body.appendChild(g);drag.g=g;}
+  e.preventDefault();
+  drag.g.style.transform=`translate(${e.clientX-18}px,${e.clientY-10}px)`;
+  const t=document.elementFromPoint(e.clientX,e.clientY),over=t&&t.closest('.rm,#street');
+  if(over!==drag.over){drag.over&&drag.over.classList.remove('hover');over&&over.dataset.loc!==S.place[drag.k]&&over.classList.add('hover');drag.over=over}
+},{passive:false});
+function endDrag(e,cancel){
+  if(!drag||e.pointerId!==drag.id)return;
+  const d=drag;drag=null;if(!d.on)return;
+  suppress=true;setTimeout(()=>suppress=false,0);
+  d.g.remove();d.over&&d.over.classList.remove('hover');
+  if(!cancel&&d.over&&d.over.dataset.loc!==S.place[d.k])act(d.k,d.over.dataset.loc,d.start);else render();
+}
+document.addEventListener('pointerup',e=>endDrag(e,false));
+document.addEventListener('pointercancel',e=>endDrag(e,true));
+document.addEventListener('click',e=>{
+  if(suppress||busy)return;
+  const p=e.target.closest('.pc');if(p){e.stopPropagation();sel=sel===p.dataset.k?null:p.dataset.k;render();return}
+  const g=e.target.closest('[data-go]');if(g){if(g.dataset.go==='cancel'){sel=null;render()}else if(sel)act(sel,g.dataset.go);return}
+  const r=e.target.closest('.rm,#street');if(r&&sel)act(sel,r.dataset.loc);
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.rm')){e.preventDefault();e.target.click()}if(e.key==='Escape'&&sel){sel=null;render()}});
+$('undo').onclick=()=>{if(busy)return;const h=S.hist.pop();if(!h)return;const hist=S.hist;S=JSON.parse(h);S.hist=hist;sel=null;all()};
+let armed=false;
+$('reset').onclick=()=>{if(busy)return;if(!armed){armed=true;$('reset').textContent='もう一度押す';setTimeout(()=>{armed=false;$('reset').textContent='最初から'},3000);return}armed=false;$('reset').textContent='最初から';S=fresh();sel=null;all()};
+all();
+}
+</script>
+</body>
+</html>
